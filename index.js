@@ -714,6 +714,24 @@ async function main() {
     });
 
     const lastMediaByChat = {};
+    let printQueueChain = Promise.resolve();
+    let queueDepth = 0;
+
+    function enqueuePrintJob(jobLabel, taskFn) {
+        queueDepth++;
+        if (queueDepth > 1) {
+            writeLog('INFO', `[QUEUE] Queued (${queueDepth - 1} job(s) ahead): ${jobLabel}`);
+        }
+        const run = async () => {
+            try {
+                await taskFn();
+            } finally {
+                queueDepth = Math.max(0, queueDepth - 1);
+            }
+        };
+        printQueueChain = printQueueChain.then(run, run);
+        return printQueueChain;
+    }
 
     client.on('message_create', async (msg) => {
         try {
@@ -763,122 +781,125 @@ async function main() {
                 return;
             }
 
-            writeLog('INFO', `[MEDIA] Downloading attachment from [${chatTitle}] (MsgID: ${msg.id.id})...`);
-            const media = await mediaMsg.downloadMedia();
-            if (!media || !media.data) {
-                writeLog('WARN', '[WARN] Could not download media data, skipping.');
-                return;
-            }
-
-            const buffer = Buffer.from(media.data, 'base64');
-            const fileHash = calculateHash(buffer);
-            const printLog = loadPrintLog();
-
-            // Prevent duplicate of the exact same messageId; allow reprinting same file if explicit command/reply is used
-            if (printLog.messageIds[msg.id.id] || (!cmd.hasCommand && printLog.hashes[fileHash])) {
-                writeLog('INFO', `[SKIP] Already printed earlier (MsgID: ${msg.id.id}).`);
-                return;
-            }
-
-            const mime = (media.mimetype || '').toLowerCase();
-            const origName = (media.filename || '').toLowerCase();
-            let extension = '';
-            if (mime.includes('pdf') || origName.endsWith('.pdf')) extension = '.pdf';
-            else if (mime.includes('jpeg') || mime.includes('jpg') || origName.endsWith('.jpg') || origName.endsWith('.jpeg')) extension = '.jpg';
-            else if (mime.includes('png') || origName.endsWith('.png')) extension = '.png';
-            else if (mime.includes('spreadsheetml') || origName.endsWith('.xlsx')) extension = '.xlsx';
-            else if (mime.includes('ms-excel') || origName.endsWith('.xls')) extension = '.xls';
-            else if (mime.includes('csv') || origName.endsWith('.csv')) extension = '.csv';
-
-            if (!currentConfig.allowedExtensions.includes(extension)) {
-                writeLog('INFO', `[INFO] Unsupported file type (${mime}), allowed: ${currentConfig.allowedExtensions.join(', ')}`);
-                return;
-            }
-
-            const timestamp = Date.now();
-            const rawFileName = `doc_${timestamp}${extension}`;
-            const finalPdfName = `doc_${timestamp}_ready.pdf`;
-            const finalPdfPath = path.join(tempDirPath, finalPdfName);
-            const displayName = media.filename || rawFileName;
-
-            if (extension === '.pdf') {
-                fs.writeFileSync(finalPdfPath, buffer);
-                writeLog('INFO', `[PDF] Received: ${displayName}`);
-            } else if (extension === '.xlsx' || extension === '.xls' || extension === '.csv') {
-                const rawExcelPath = path.join(tempDirPath, rawFileName);
-                try {
-                    fs.writeFileSync(rawExcelPath, buffer);
-                    writeLog('INFO', `[EXCEL] Received (${extension}): ${displayName} -> Applying A4 Page Setup & converting to PDF...`);
-                    await new Promise((res, rej) => {
-                        execFile('powershell', [
-                            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-                            path.join(__dirname, 'excel_to_pdf.ps1'),
-                            '-InputPath', rawExcelPath,
-                            '-OutputPdf', finalPdfPath,
-                            '-Orientation', cmd.orientation || 'auto'
-                        ], { timeout: 60000 }, (err, stdout, stderr) => {
-                            if (err) return rej(new Error(stderr || err.message));
-                            writeLog('INFO', `[EXCEL] ${(stdout || '').trim()}`);
-                            res();
-                        });
-                    });
-                } finally {
-                    try { if (fs.existsSync(rawExcelPath)) fs.unlinkSync(rawExcelPath); } catch (e) {}
+            await enqueuePrintJob(`${chatTitle} (${msg.id.id})`, async () => {
+                const jobConfig = getFreshConfig();
+                writeLog('INFO', `[MEDIA] Downloading attachment from [${chatTitle}] (MsgID: ${msg.id.id})...`);
+                const media = await mediaMsg.downloadMedia();
+                if (!media || !media.data) {
+                    writeLog('WARN', '[WARN] Could not download media data, skipping.');
+                    return;
                 }
-            } else {
-                let imgBuffer = buffer;
-                let imgMime = mime;
-                if (cmd.crop) {
-                    const rawImgPath = path.join(tempDirPath, `raw_${timestamp}${extension}`);
-                    const croppedImgPath = path.join(tempDirPath, `crop_${timestamp}.jpg`);
+
+                const buffer = Buffer.from(media.data, 'base64');
+                const fileHash = calculateHash(buffer);
+                const printLog = loadPrintLog();
+
+                // Prevent duplicate of the exact same messageId; allow reprinting same file if explicit command/reply is used
+                if (printLog.messageIds[msg.id.id] || (!cmd.hasCommand && printLog.hashes[fileHash])) {
+                    writeLog('INFO', `[SKIP] Already printed earlier (MsgID: ${msg.id.id}).`);
+                    return;
+                }
+
+                const mime = (media.mimetype || '').toLowerCase();
+                const origName = (media.filename || '').toLowerCase();
+                let extension = '';
+                if (mime.includes('pdf') || origName.endsWith('.pdf')) extension = '.pdf';
+                else if (mime.includes('jpeg') || mime.includes('jpg') || origName.endsWith('.jpg') || origName.endsWith('.jpeg')) extension = '.jpg';
+                else if (mime.includes('png') || origName.endsWith('.png')) extension = '.png';
+                else if (mime.includes('spreadsheetml') || origName.endsWith('.xlsx')) extension = '.xlsx';
+                else if (mime.includes('ms-excel') || origName.endsWith('.xls')) extension = '.xls';
+                else if (mime.includes('csv') || origName.endsWith('.csv')) extension = '.csv';
+
+                if (!jobConfig.allowedExtensions.includes(extension)) {
+                    writeLog('INFO', `[INFO] Unsupported file type (${mime}), allowed: ${jobConfig.allowedExtensions.join(', ')}`);
+                    return;
+                }
+
+                const timestamp = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                const rawFileName = `doc_${timestamp}${extension}`;
+                const finalPdfName = `doc_${timestamp}_ready.pdf`;
+                const finalPdfPath = path.join(tempDirPath, finalPdfName);
+                const displayName = media.filename || rawFileName;
+
+                if (extension === '.pdf') {
+                    fs.writeFileSync(finalPdfPath, buffer);
+                    writeLog('INFO', `[PDF] Received: ${displayName}`);
+                } else if (extension === '.xlsx' || extension === '.xls' || extension === '.csv') {
+                    const rawExcelPath = path.join(tempDirPath, rawFileName);
                     try {
-                        fs.writeFileSync(rawImgPath, buffer);
+                        fs.writeFileSync(rawExcelPath, buffer);
+                        writeLog('INFO', `[EXCEL] Received (${extension}): ${displayName} -> Applying A4 Page Setup & converting to PDF...`);
                         await new Promise((res, rej) => {
-                            execFile('python', [path.join(__dirname, 'smart_crop.py'), rawImgPath, croppedImgPath], (err, stdout) => {
-                                if (err) return rej(err);
-                                writeLog('INFO', `[CROP] ${(stdout || '').trim()}`);
+                            execFile('powershell', [
+                                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                                path.join(__dirname, 'excel_to_pdf.ps1'),
+                                '-InputPath', rawExcelPath,
+                                '-OutputPdf', finalPdfPath,
+                                '-Orientation', cmd.orientation || 'auto'
+                            ], { timeout: 60000 }, (err, stdout, stderr) => {
+                                if (err) return rej(new Error(stderr || err.message));
+                                writeLog('INFO', `[EXCEL] ${(stdout || '').trim()}`);
                                 res();
                             });
                         });
-                        if (fs.existsSync(croppedImgPath)) {
-                            imgBuffer = fs.readFileSync(croppedImgPath);
-                            imgMime = 'image/jpeg';
-                        }
-                    } catch (cropErr) {
-                        writeLog('WARN', `[WARN] Smart crop failed, using original image: ${cropErr.message}`);
                     } finally {
-                        try { if (fs.existsSync(rawImgPath)) fs.unlinkSync(rawImgPath); } catch (e) {}
-                        try { if (fs.existsSync(croppedImgPath)) fs.unlinkSync(croppedImgPath); } catch (e) {}
+                        try { if (fs.existsSync(rawExcelPath)) fs.unlinkSync(rawExcelPath); } catch (e) {}
                     }
-                }
-                writeLog('INFO', `[IMG] Received (${extension}): ${displayName} -> Converting to A4 PDF...`);
-                await convertImageToPdf(imgBuffer, imgMime, finalPdfPath);
-            }
-
-            const printed = await silentPrint(finalPdfPath, chatTitle, `${chatTitle} - ${displayName}`, cmd);
-
-            if (printed) {
-                printLog.hashes[fileHash] = {
-                    printedAt: new Date().toISOString(),
-                    chatName: chatTitle,
-                    originalName: displayName,
-                    messageId: msg.id.id,
-                    command: isReplyReprint ? msg.body : (msg.body || 'auto')
-                };
-                printLog.messageIds[msg.id.id] = true;
-                savePrintLog(printLog);
-            }
-
-            setTimeout(() => {
-                try {
-                    if (fs.existsSync(finalPdfPath)) {
-                        fs.unlinkSync(finalPdfPath);
-                        writeLog('INFO', `[CLEAN] Removed temp file: ${finalPdfName}`);
+                } else {
+                    let imgBuffer = buffer;
+                    let imgMime = mime;
+                    if (cmd.crop) {
+                        const rawImgPath = path.join(tempDirPath, `raw_${timestamp}${extension}`);
+                        const croppedImgPath = path.join(tempDirPath, `crop_${timestamp}.jpg`);
+                        try {
+                            fs.writeFileSync(rawImgPath, buffer);
+                            await new Promise((res, rej) => {
+                                execFile('python', [path.join(__dirname, 'smart_crop.py'), rawImgPath, croppedImgPath], (err, stdout) => {
+                                    if (err) return rej(err);
+                                    writeLog('INFO', `[CROP] ${(stdout || '').trim()}`);
+                                    res();
+                                });
+                            });
+                            if (fs.existsSync(croppedImgPath)) {
+                                imgBuffer = fs.readFileSync(croppedImgPath);
+                                imgMime = 'image/jpeg';
+                            }
+                        } catch (cropErr) {
+                            writeLog('WARN', `[WARN] Smart crop failed, using original image: ${cropErr.message}`);
+                        } finally {
+                            try { if (fs.existsSync(rawImgPath)) fs.unlinkSync(rawImgPath); } catch (e) {}
+                            try { if (fs.existsSync(croppedImgPath)) fs.unlinkSync(croppedImgPath); } catch (e) {}
+                        }
                     }
-                } catch (cleanupErr) {
-                    writeLog('WARN', `[WARN] Temp cleanup delayed: ${cleanupErr.message}`);
+                    writeLog('INFO', `[IMG] Received (${extension}): ${displayName} -> Converting to A4 PDF...`);
+                    await convertImageToPdf(imgBuffer, imgMime, finalPdfPath);
                 }
-            }, (currentConfig.autoCleanTempSeconds || 20) * 1000);
+
+                const printed = await silentPrint(finalPdfPath, chatTitle, `${chatTitle} - ${displayName}`, cmd);
+
+                if (printed) {
+                    printLog.hashes[fileHash] = {
+                        printedAt: new Date().toISOString(),
+                        chatName: chatTitle,
+                        originalName: displayName,
+                        messageId: msg.id.id,
+                        command: isReplyReprint ? msg.body : (msg.body || 'auto')
+                    };
+                    printLog.messageIds[msg.id.id] = true;
+                    savePrintLog(printLog);
+                }
+
+                setTimeout(() => {
+                    try {
+                        if (fs.existsSync(finalPdfPath)) {
+                            fs.unlinkSync(finalPdfPath);
+                            writeLog('INFO', `[CLEAN] Removed temp file: ${finalPdfName}`);
+                        }
+                    } catch (cleanupErr) {
+                        writeLog('WARN', `[WARN] Temp cleanup delayed: ${cleanupErr.message}`);
+                    }
+                }, (jobConfig.autoCleanTempSeconds || 20) * 1000);
+            });
         } catch (err) {
             writeLog('ERROR', `[ERROR] Message processing error: ${err.message}`);
             if (err.message && err.message.toLowerCase().includes('print')) {
