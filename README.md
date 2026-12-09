@@ -6,6 +6,41 @@ A smart, 100% local Windows automation tool that monitors your selected WhatsApp
 
 ---
 
+## Visual Setup & Working Flow (एक नज़र में पूरा प्रोसेस)
+
+```mermaid
+flowchart TD
+    A["1. Open CMD on Windows PC"] --> B["2. Run 1-Line Install Command"]
+    B --> C["3. Enter Install Password (Hidden ******)"]
+    C --> D["4. Auto-Install Git, Node.js, Python & Pillow"]
+    D --> E{"5. Desktop Shortcut?"}
+    E -- "N (No Shortcut)" --> F["Use 'waprint' in Normal CMD anytime"]
+    E -- "Y (Yes)" --> F
+
+    F --> G["6. Type 'waprint' -> Enter Hub Password -> Press 1"]
+    G --> H{"7. Link Official Meta WhatsApp Web"}
+    H -- "Option 1" --> I["Scan QR Code on Phone"]
+    H -- "Option 2" --> J["Enter 10-Digit Number -> Enter 8-Digit Code"]
+
+    I --> K["8. WhatsApp Connected! (100% Local)"]
+    J --> K
+
+    K --> L["9. Setup Groups & Printers in Hub"]
+    L --> M["Press 2: Add Group Name"]
+    M --> N["Press 6: Set Group Printer + Color or B&W"]
+    N --> O["Press 0: Exit (Auto-Runs Hidden in Background)"]
+
+    O --> P["10. Send PDF/Photo in WhatsApp Group"]
+    P --> Q["Type: print / crop / front back / landscape / 50 copy"]
+    Q --> R["Instant Print Output! (Auto-Starts on Every PC Boot)"]
+```
+
+### Password Guide (कौन-सा पासवर्ड कहाँ लगता है?)
+1. **Install Password (Hidden):** Only asked once when running the 1-line CMD installer (`i.ps1`) on a new PC.
+2. **Hub / QR Password:** Set during installation (`config.json`). Asked only when opening `waprint` (Hub/Settings) or linking a fresh QR/Phone code — **never asked during automatic PC boot**.
+
+---
+
 ## English + Hinglish Guide (आसान भाषा में पूरी जानकारी)
 
 ### 1. 1-Command Install (किसी भी नए Windows PC पर)
