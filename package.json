@@ -1,0 +1,22 @@
+{
+  "name": "whatsapp-auto-printer",
+  "version": "2.0.0",
+  "description": "Automated Headless WhatsApp Web Silent Document & Image Printer for Windows",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [
+    "whatsapp",
+    "printer",
+    "automation"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdf-to-printer": "^5.6.0",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.26.0"
+  }
+}

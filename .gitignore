@@ -1,0 +1,14 @@
+.wwebjs_auth/
+.wwebjs_cache/
+node_modules/
+temp_prints/
+config.json
+printed_log.json
+service.log
+service.pid
+.last_update_check
+.memory/
+*.log
+*.pid
+__pycache__/
+*.pyc

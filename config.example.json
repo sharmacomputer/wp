@@ -1,0 +1,20 @@
+{
+  "targetGroupNames": [
+    "My Print Group"
+  ],
+  "printerName": "",
+  "colorMode": "color",
+  "printMode": "auto",
+  "waitForCommand": true,
+  "setupPassword": "1234",
+  "groupSettings": {},
+  "allowedExtensions": [
+    ".pdf",
+    ".jpg",
+    ".jpeg",
+    ".png"
+  ],
+  "autoCleanTempSeconds": 20,
+  "tempDir": "./temp_prints",
+  "logFile": "./printed_log.json"
+}
