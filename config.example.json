@@ -12,7 +12,10 @@
     ".pdf",
     ".jpg",
     ".jpeg",
-    ".png"
+    ".png",
+    ".xlsx",
+    ".xls",
+    ".csv"
   ],
   "autoCleanTempSeconds": 20,
   "tempDir": "./temp_prints",

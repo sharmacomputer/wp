@@ -37,7 +37,7 @@ let config = {
     waitForCommand: true,
     setupPassword: '',
     groupSettings: {},
-    allowedExtensions: ['.pdf', '.jpg', '.jpeg', '.png'],
+    allowedExtensions: ['.pdf', '.jpg', '.jpeg', '.png', '.xlsx', '.xls', '.csv'],
     autoCleanTempSeconds: 20,
     tempDir: './temp_prints',
     logFile: './printed_log.json'
@@ -781,10 +781,14 @@ async function main() {
             }
 
             const mime = (media.mimetype || '').toLowerCase();
+            const origName = (media.filename || '').toLowerCase();
             let extension = '';
-            if (mime.includes('pdf')) extension = '.pdf';
-            else if (mime.includes('jpeg') || mime.includes('jpg')) extension = '.jpg';
-            else if (mime.includes('png')) extension = '.png';
+            if (mime.includes('pdf') || origName.endsWith('.pdf')) extension = '.pdf';
+            else if (mime.includes('jpeg') || mime.includes('jpg') || origName.endsWith('.jpg') || origName.endsWith('.jpeg')) extension = '.jpg';
+            else if (mime.includes('png') || origName.endsWith('.png')) extension = '.png';
+            else if (mime.includes('spreadsheetml') || origName.endsWith('.xlsx')) extension = '.xlsx';
+            else if (mime.includes('ms-excel') || origName.endsWith('.xls')) extension = '.xls';
+            else if (mime.includes('csv') || origName.endsWith('.csv')) extension = '.csv';
 
             if (!currentConfig.allowedExtensions.includes(extension)) {
                 writeLog('INFO', `[INFO] Unsupported file type (${mime}), allowed: ${currentConfig.allowedExtensions.join(', ')}`);
@@ -800,6 +804,27 @@ async function main() {
             if (extension === '.pdf') {
                 fs.writeFileSync(finalPdfPath, buffer);
                 writeLog('INFO', `[PDF] Received: ${displayName}`);
+            } else if (extension === '.xlsx' || extension === '.xls' || extension === '.csv') {
+                const rawExcelPath = path.join(tempDirPath, rawFileName);
+                try {
+                    fs.writeFileSync(rawExcelPath, buffer);
+                    writeLog('INFO', `[EXCEL] Received (${extension}): ${displayName} -> Applying A4 Page Setup & converting to PDF...`);
+                    await new Promise((res, rej) => {
+                        execFile('powershell', [
+                            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                            path.join(__dirname, 'excel_to_pdf.ps1'),
+                            '-InputPath', rawExcelPath,
+                            '-OutputPdf', finalPdfPath,
+                            '-Orientation', cmd.orientation || 'auto'
+                        ], { timeout: 60000 }, (err, stdout, stderr) => {
+                            if (err) return rej(new Error(stderr || err.message));
+                            writeLog('INFO', `[EXCEL] ${(stdout || '').trim()}`);
+                            res();
+                        });
+                    });
+                } finally {
+                    try { if (fs.existsSync(rawExcelPath)) fs.unlinkSync(rawExcelPath); } catch (e) {}
+                }
             } else {
                 let imgBuffer = buffer;
                 let imgMime = mime;
