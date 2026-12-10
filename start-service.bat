@@ -12,7 +12,7 @@ if %ERRORLEVEL%==1 (
     echo ===================================================
     echo   Checking for WhatsApp / Chrome updates...
     echo ===================================================
-    call npm update whatsapp-web.js puppeteer --no-audit --no-fund
+    call npm update whatsapp-web.js puppeteer --no-audit --no-fund --loglevel=error
     echo.
 )
 
@@ -35,7 +35,7 @@ if "%EXITCODE%"=="42" (
 )
 
 if "%EXITCODE%"=="43" (
-    call npm update whatsapp-web.js puppeteer --no-audit --no-fund
+    call npm update whatsapp-web.js puppeteer --no-audit --no-fund --loglevel=error
     timeout /t 2 >nul
     goto loop
 )

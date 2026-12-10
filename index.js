@@ -633,14 +633,16 @@ async function main() {
         authStrategy: new LocalAuth({
             dataPath: path.join(__dirname, '.wwebjs_auth')
         }),
-        webVersionCache: { type: 'none' },
-        authTimeoutMs: 120000,
+        webVersionCache: { type: 'local' },
+        authTimeoutMs: 60000,
         puppeteer: {
             headless: 'new',
             args: [
                 '--no-sandbox',
                 '--disable-setuid-sandbox',
-                '--disable-dev-shm-usage'
+                '--disable-dev-shm-usage',
+                '--disable-extensions',
+                '--no-first-run'
             ]
         }
     };
@@ -691,7 +693,7 @@ async function main() {
             try { if (client) await client.destroy(); } catch (e) {}
             try { if (fs.existsSync(PID_PATH)) fs.unlinkSync(PID_PATH); } catch (e) {}
             process.exit(42);
-        }, 120000);
+        }, 45000);
     });
 
     client.on('ready', () => {
