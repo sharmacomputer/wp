@@ -50,6 +50,20 @@ function isServiceRunning() {
     }
 }
 
+function stopBackgroundService() {
+    const pidPath = path.join(__dirname, 'service.pid');
+    if (fs.existsSync(pidPath)) {
+        try {
+            const pid = parseInt(fs.readFileSync(pidPath, 'utf-8').trim(), 10);
+            if (pid) execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' });
+        } catch (e) {}
+        try { fs.unlinkSync(pidPath); } catch (e) {}
+    }
+    try {
+        execSync('powershell -NoProfile -Command "Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object { $_.Path -like \'*puppeteer*\' } | Stop-Process -Force -ErrorAction SilentlyContinue"', { stdio: 'ignore' });
+    } catch (e) {}
+}
+
 function isWhatsAppLinked() {
     return fs.existsSync(path.join(__dirname, '.wwebjs_auth', '.linked_ok'));
 }
@@ -371,10 +385,17 @@ async function handleChoice(choice) {
         }
         showMenu();
     } else if (opt === '13') {
-        console.log('\n[RESET] Clearing old WhatsApp session and cache...');
-        try { fs.rmSync(path.join(__dirname, '.wwebjs_auth'), { recursive: true, force: true }); } catch (e) {}
-        try { fs.rmSync(path.join(__dirname, '.wwebjs_cache'), { recursive: true, force: true }); } catch (e) {}
-        console.log('[OK] Session cleared! Press 1 to scan a fresh QR code.\n');
+        console.log('\n[RESET] Stopping background service and clearing WhatsApp session...');
+        stopBackgroundService();
+        const authDir = path.join(__dirname, '.wwebjs_auth');
+        const cacheDir = path.join(__dirname, '.wwebjs_cache');
+        try { fs.rmSync(authDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
+        try { fs.rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
+        if (fs.existsSync(path.join(authDir, '.linked_ok')) || fs.existsSync(authDir)) {
+            console.log('[WARN] Some session files were locked by Windows. Wait 2 seconds and try Option 13 again.\n');
+        } else {
+            console.log('[OK] WhatsApp logged out & session cleared! Press 1 to scan a fresh QR code.\n');
+        }
         showMenu();
     } else if (opt === '14') {
         cfg.waitForCommand = !cfg.waitForCommand;
