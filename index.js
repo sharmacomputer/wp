@@ -611,6 +611,10 @@ let client = null;
 async function main() {
     const linkOpts = await promptSetupPasswordAndLinkMethod();
     await acquireSingleInstanceLock();
+    if (!fs.existsSync(LINKED_MARKER)) {
+        try { fs.rmSync(path.join(__dirname, '.wwebjs_auth'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
+        try { fs.rmSync(path.join(__dirname, '.wwebjs_cache'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
+    }
     removeStaleLocks();
     await waitForInternet(30);
 
@@ -695,11 +699,12 @@ async function main() {
         writeLog('INFO', '[READY] WhatsApp connected! Monitoring target groups in background...');
     });
 
-    client.on('auth_failure', (msg) => {
+    client.on('auth_failure', async (msg) => {
         writeLog('ERROR', `[ERROR] Authentication failed: ${msg}`);
         notifyWindows('WhatsApp Auto Printer', 'WhatsApp disconnected! Open WhatsApp Auto Printer from Desktop to relink.');
-        try { fs.rmSync(path.join(__dirname, '.wwebjs_auth'), { recursive: true, force: true }); } catch (e) {}
-        try { fs.rmSync(path.join(__dirname, '.wwebjs_cache'), { recursive: true, force: true }); } catch (e) {}
+        try { if (client) await client.destroy(); } catch (e) {}
+        try { fs.rmSync(path.join(__dirname, '.wwebjs_auth'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
+        try { fs.rmSync(path.join(__dirname, '.wwebjs_cache'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
         setTimeout(() => process.exit(42), 1000);
     });
 
@@ -707,7 +712,8 @@ async function main() {
         writeLog('WARN', `[WARN] WhatsApp disconnected (Reason: ${reason})`);
         if (String(reason).toUpperCase() === 'LOGOUT') {
             notifyWindows('WhatsApp Auto Printer', 'WhatsApp logged out! Open WhatsApp Auto Printer from Desktop to scan QR again.');
-            try { fs.rmSync(path.join(__dirname, '.wwebjs_auth'), { recursive: true, force: true }); } catch (e) {}
+            try { if (client) await client.destroy(); } catch (e) {}
+            try { fs.rmSync(path.join(__dirname, '.wwebjs_auth'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
         }
         try { if (fs.existsSync(PID_PATH)) fs.unlinkSync(PID_PATH); } catch (e) {}
         setTimeout(() => process.exit(42), 1500);
