@@ -745,10 +745,10 @@ async function main() {
             const chat = await msg.getChat();
             const chatTitle = (chat.name || '').trim();
 
-            const isTargetGroup = (currentConfig.targetGroupNames || []).some((target) => {
+            const isTargetGroup = chat.isGroup && (currentConfig.targetGroupNames || []).some((target) => {
                 const t = target.toLowerCase().trim();
                 const c = chatTitle.toLowerCase().trim();
-                return t.length > 0 && (c === t || c.includes(t));
+                return t.length > 0 && (c === t || (t.length >= 3 && c.includes(t)));
             });
 
             if (!isTargetGroup) return;

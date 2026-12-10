@@ -201,9 +201,11 @@ async function handleChoice(choice) {
         console.log('');
         showMenu();
     } else if (opt === '2') {
-        const name = (await askQuestion('\nEnter exact WhatsApp Group name: ')).trim();
-        if (!name) {
-            console.log('[WARN] Group name cannot be empty.\n');
+        const name = (await askQuestion('\nEnter exact WhatsApp Group name (0 to cancel): ')).trim();
+        if (!name || name === '0') {
+            console.log('[CANCEL] Cancelled.\n');
+        } else if (name.length < 2) {
+            console.log('[WARN] Group name must be at least 2 characters.\n');
         } else if (cfg.targetGroupNames.some(g => g.toLowerCase() === name.toLowerCase())) {
             console.log(`[INFO] Group "${name}" is already in the list.\n`);
         } else {
