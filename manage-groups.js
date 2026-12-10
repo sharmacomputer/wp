@@ -174,9 +174,10 @@ async function showMenu() {
     console.log('13. Logout / Reset WhatsApp (Scan Fresh QR Code)');
     console.log('14. Switch Command Mode (Wait for Command <-> Auto-Print All)');
     console.log('15. Run Silently in Background Now (No Window)');
+    console.log('16. Refresh / Restart WhatsApp (Keep Login)');
     console.log('0. Exit');
     console.log('--------------------------------------------------');
-    rl.question('Choose an option (0-15): ', handleChoice);
+    rl.question('Choose an option (0-16): ', handleChoice);
 }
 
 async function handleChoice(choice) {
@@ -414,6 +415,21 @@ async function handleChoice(choice) {
             }
         }
         showMenu();
+    } else if (opt === '16') {
+        if (!isWhatsAppLinked()) {
+            console.log('\n[WARN] WhatsApp not linked yet. Please use Option 1 first.\n');
+        } else {
+            console.log('\n[REFRESH] Stopping service, clearing cache (keeping login), and restarting...');
+            stopBackgroundService();
+            try { fs.rmSync(path.join(__dirname, '.wwebjs_cache'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) {}
+            try {
+                execSync(`wscript.exe "${STARTUP_VBS_SRC}"`, { cwd: __dirname });
+                console.log('[OK] WhatsApp refreshed & restarted silently in background! (Login preserved)\n');
+            } catch (e) {
+                console.error('[ERROR] Failed to restart background service:', e.message, '\n');
+            }
+        }
+        showMenu();
     } else if (opt === '0') {
         if (isWhatsAppLinked() && !isServiceRunning()) {
             try {
@@ -425,7 +441,7 @@ async function handleChoice(choice) {
         rl.close();
         process.exit(0);
     } else {
-        console.log('\n[WARN] Please choose a valid option (0-15).\n');
+        console.log('\n[WARN] Please choose a valid option (0-16).\n');
         showMenu();
     }
 }
