@@ -722,6 +722,7 @@ async function main() {
     });
 
     const lastMediaByChat = {};
+    const botSentMessageIds = new Set();
     let printQueueChain = Promise.resolve();
     let queueDepth = 0;
 
@@ -743,6 +744,10 @@ async function main() {
 
     client.on('message_create', async (msg) => {
         try {
+            const rawBody = (msg.body || '').trim();
+            if (botSentMessageIds.has(msg.id.id) || rawBody.startsWith('🤖') || rawBody.startsWith('✅')) {
+                return;
+            }
             const currentConfig = getFreshConfig();
             const chat = await msg.getChat();
             const chatTitle = (chat.name || '').trim();
@@ -786,6 +791,37 @@ async function main() {
             // In Wait-For-Command mode, do NOT print plain media unless a command is present in caption/reply
             if (currentConfig.waitForCommand && !cmd.hasCommand) {
                 writeLog('INFO', '[WAIT] Media received without command. Waiting for reply command (print / front / back / copy)...');
+                try {
+                    const media = await mediaMsg.downloadMedia();
+                    const mime = ((media && media.mimetype) || '').toLowerCase();
+                    const origName = ((media && media.filename) || '').toLowerCase();
+                    let ext = '';
+                    if (mime.includes('pdf') || origName.endsWith('.pdf')) ext = '.pdf';
+                    else if (mime.includes('jpeg') || mime.includes('jpg') || origName.endsWith('.jpg') || origName.endsWith('.jpeg')) ext = '.jpg';
+                    else if (mime.includes('png') || origName.endsWith('.png')) ext = '.png';
+                    else if (mime.includes('spreadsheetml') || origName.endsWith('.xlsx')) ext = '.xlsx';
+                    else if (mime.includes('ms-excel') || origName.endsWith('.xls')) ext = '.xls';
+                    else if (mime.includes('csv') || origName.endsWith('.csv')) ext = '.csv';
+
+                    if (ext && currentConfig.allowedExtensions.includes(ext)) {
+                        let promptText = '🤖 File mil gayi! Kitni copy aur kaise print karna hai?\nReply karein: print | 2 copy | crop | landscape | color | bw';
+                        if (ext === '.pdf' && media && media.data) {
+                            try {
+                                const doc = await PDFDocument.load(Buffer.from(media.data, 'base64'));
+                                const count = doc.getPageCount();
+                                promptText = `🤖 PDF mil gayi (${count} page${count > 1 ? 's' : ''})! Kitne page ya copy print karne hain?\nReply karein: print | 2 copy | page 1-${count} | front | back | landscape | color | bw`;
+                            } catch (e) {
+                                promptText = '🤖 PDF mil gayi! Kitne page ya copy print karne hain?\nReply karein: print | 2 copy | page 1-2 | front | back | landscape | color | bw';
+                            }
+                        } else if (ext === '.xlsx' || ext === '.xls' || ext === '.csv') {
+                            promptText = '🤖 Excel file mil gayi! Kitni copy aur kaise print karna hai?\nReply karein: print | 2 copy | landscape | portrait | color | bw';
+                        }
+                        const sent = await msg.reply(promptText);
+                        if (sent && sent.id && sent.id.id) botSentMessageIds.add(sent.id.id);
+                    }
+                } catch (replyErr) {
+                    writeLog('WARN', `[WARN] Could not send group prompt reply: ${replyErr.message}`);
+                }
                 return;
             }
 
@@ -895,6 +931,11 @@ async function main() {
                     };
                     printLog.messageIds[msg.id.id] = true;
                     savePrintLog(printLog);
+                    try {
+                        const confirmText = `✅ Print bhej diya gaya! (Copies: ${cmd.copies || 1}, Pages: ${cmd.pages || 'All'})`;
+                        const sent = await msg.reply(confirmText);
+                        if (sent && sent.id && sent.id.id) botSentMessageIds.add(sent.id.id);
+                    } catch (confirmErr) {}
                 }
 
                 setTimeout(() => {
