@@ -131,7 +131,7 @@ function getPrinterHealth(printerName) {
         if (!printerName) return resolve({ online: true });
         const safe = printerName.replace(/'/g, "''");
         const ps = `$p = Get-CimInstance Win32_Printer -Filter "Name='${safe}'" -ErrorAction SilentlyContinue; if ($p) { if ($p.WorkOffline -or $p.PrinterStatus -eq 7) { 'OFFLINE' } else { 'ONLINE' } } else { 'MISSING' }`;
-        execFile('powershell.exe', ['-NoProfile', '-Command', ps], (err, stdout) => {
+        execFile('powershell.exe', ['-NoProfile', '-Command', ps], { timeout: 5000 }, (err, stdout) => {
             if (err) return resolve({ online: true });
             const res = (stdout || '').trim();
             resolve({ online: res === 'ONLINE', state: res });
@@ -497,7 +497,7 @@ async function acquireSingleInstanceLock() {
     try { fs.writeFileSync(PID_PATH, String(process.pid), 'utf-8'); } catch (e) {}
     // Kill any leftover orphaned Puppeteer Chrome processes from a prior crash
     await new Promise((res) => {
-        execFile('powershell.exe', ['-NoProfile', '-Command', "Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*puppeteer*' } | Stop-Process -Force -ErrorAction SilentlyContinue"], () => res());
+        execFile('powershell.exe', ['-NoProfile', '-Command', "Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*puppeteer*' } | Stop-Process -Force -ErrorAction SilentlyContinue"], { timeout: 5000 }, () => res());
     });
 }
 
@@ -541,7 +541,7 @@ function getPrinterColorSupport(printerName) {
         if (!printerName) return resolve(true);
         const safe = printerName.replace(/'/g, "''");
         const cmd = `$p = Get-CimInstance Win32_Printer -Filter "Name='${safe}'" -ErrorAction SilentlyContinue; if ($p -and $p.CapabilityDescriptions) { ($p.CapabilityDescriptions -contains 'Color') } else { $true }`;
-        execFile('powershell.exe', ['-NoProfile', '-Command', cmd], (err, stdout) => {
+        execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { timeout: 5000 }, (err, stdout) => {
             if (err) return resolve(true);
             resolve((stdout || '').trim().toLowerCase() === 'true');
         });
@@ -898,7 +898,7 @@ async function main() {
                         try {
                             fs.writeFileSync(rawImgPath, buffer);
                             await new Promise((res, rej) => {
-                                execFile('python', [path.join(__dirname, 'smart_crop.py'), rawImgPath, croppedImgPath], (err, stdout) => {
+                                execFile('python', [path.join(__dirname, 'smart_crop.py'), rawImgPath, croppedImgPath], { timeout: 20000 }, (err, stdout) => {
                                     if (err) return rej(err);
                                     writeLog('INFO', `[CROP] ${(stdout || '').trim()}`);
                                     res();
