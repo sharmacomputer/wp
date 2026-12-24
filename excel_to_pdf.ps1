@@ -102,6 +102,28 @@ try {
         $ps.FitToPagesWide = 1
         if ($FitTall -eq "1" -or $lastRow -le 35) {
             $ps.FitToPagesTall = 1
+            # Proportionally stretch row heights if table is shorter than A4 printable height
+            try {
+                $isLand = ($ps.Orientation -eq 2)
+                $pWidth = if ($isLand) { 813.0 } else { 566.0 }
+                $pHeight = if ($isLand) { 559.0 } else { 805.0 }
+                $rangeW = [double]$printRange.Width
+                $rangeH = [double]$printRange.Height
+                if ($rangeW -gt 0 -and $rangeH -gt 0) {
+                    $scaleW = [Math]::Min(1.0, $pWidth / $rangeW)
+                    $targetH = ($pHeight * 0.92) / $scaleW
+                    if ($targetH -gt ($rangeH * 1.05)) {
+                        $factor = [Math]::Min(3.0, $targetH / $rangeH)
+                        for ($r = 1; $r -le $lastRow; $r++) {
+                            $rowObj = $ws.Rows.Item($r)
+                            $curH = [double]$rowObj.RowHeight
+                            if ($curH -gt 0) {
+                                $rowObj.RowHeight = [Math]::Min(409.0, [Math]::Round($curH * $factor, 1))
+                            }
+                        }
+                    }
+                }
+            } catch {}
         } else {
             $ps.FitToPagesTall = $false
         }
