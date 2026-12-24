@@ -41,6 +41,7 @@ try {
         $lastRow = [Math]::Max(1, $lastCellRow.Row)
         $lastCol = [Math]::Max(1, $lastCellCol.Column)
         $printRange = $ws.Range($ws.Cells.Item(1, 1), $ws.Cells.Item($lastRow, $lastCol))
+        try { [void]$printRange.Columns.AutoFit() } catch {}
 
         $configuredSheets++
         $ps = $ws.PageSetup

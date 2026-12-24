@@ -334,6 +334,12 @@ function parsePrintCommand(rawText) {
         cmd.hasCommand = true;
     }
 
+    // Fit entire sheet/document onto 1 page: "fit", "autofit"
+    if (/\b(?:fit|autofit)\b/.test(text)) {
+        cmd.fit = true;
+        cmd.hasCommand = true;
+    }
+
     // Generic print trigger
     if (/\b(?:print|ok|yes|nikal|nikalo)\b/.test(text)) {
         cmd.hasCommand = true;
@@ -408,6 +414,8 @@ async function silentPrint(pdfFilePath, chatTitle, docLabel, cmdOpts = {}) {
     if (cmdOpts.side) printOptions.side = cmdOpts.side;
     if (cmdOpts.orientation) {
         await applyPdfOrientation(pdfFilePath, cmdOpts.orientation);
+        printOptions.scale = 'fit';
+    } else if (cmdOpts.fit) {
         printOptions.scale = 'fit';
     }
 
@@ -879,7 +887,8 @@ async function main() {
                                 path.join(__dirname, 'excel_to_pdf.ps1'),
                                 '-InputPath', rawExcelPath,
                                 '-OutputPdf', finalPdfPath,
-                                '-Orientation', cmd.orientation || 'auto'
+                                '-Orientation', cmd.orientation || 'auto',
+                                '-FitTall', cmd.fit ? '1' : 'auto'
                             ], { timeout: 60000 }, (err, stdout, stderr) => {
                                 if (err) return rej(new Error(stderr || err.message));
                                 writeLog('INFO', `[EXCEL] ${(stdout || '').trim()}`);
