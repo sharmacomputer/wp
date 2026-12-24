@@ -65,7 +65,6 @@ try {
         $lastRow = [Math]::Max(1, $lastCellRow.Row)
         $lastCol = [Math]::Max(1, $lastCellCol.Column)
         $printRange = $ws.Range($ws.Cells.Item(1, 1), $ws.Cells.Item($lastRow, $lastCol))
-        try { [void]$printRange.Columns.AutoFit() } catch {}
 
         $configuredSheets++
         $ps = $ws.PageSetup
@@ -98,10 +97,10 @@ try {
             }
         }
 
-        # Fit all actual columns onto 1 page width; keep height natural unless FitTall=1
+        # Fit all actual columns onto 1 page width; fit height onto 1 page if FitTall=1 OR sheet is <= 35 rows
         $ps.Zoom = $false
         $ps.FitToPagesWide = 1
-        if ($FitTall -eq "1") {
+        if ($FitTall -eq "1" -or $lastRow -le 35) {
             $ps.FitToPagesTall = 1
         } else {
             $ps.FitToPagesTall = $false
