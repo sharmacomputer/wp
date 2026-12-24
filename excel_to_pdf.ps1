@@ -1,13 +1,33 @@
 param(
     [Parameter(Mandatory=$true)][string]$InputPath,
-    [Parameter(Mandatory=$true)][string]$OutputPdf,
+    [string]$OutputPdf = "",
     [string]$Orientation = "auto",
-    [string]$FitTall = "auto"
+    [string]$FitTall = "auto",
+    [switch]$DirectPrint,
+    [string]$PrinterName = "",
+    [int]$Copies = 1,
+    [string]$Pages = "",
+    [string]$Monochrome = "false"
 )
 
 $ErrorActionPreference = "Stop"
 $excel = $null
 $wb = $null
+
+function Set-ExcelPrinterByName($excelApp, $targetName) {
+    if ([string]::IsNullOrWhiteSpace($targetName)) { return $false }
+    try {
+        $devices = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Devices' -ErrorAction SilentlyContinue
+        if ($devices) {
+            $prop = $devices.PSObject.Properties | Where-Object { $_.Name -eq $targetName } | Select-Object -First 1
+            if ($prop -and $prop.Value -match 'Ne\d+:') {
+                $excelApp.ActivePrinter = "$targetName on $($Matches[0])"
+                return $true
+            }
+        }
+    } catch {}
+    return $false
+}
 
 try {
     $excel = New-Object -ComObject Excel.Application
@@ -18,20 +38,24 @@ try {
     $excel.AlertBeforeOverwriting = $false
     $excel.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
 
-    # Use local virtual PDF printer ("Microsoft Print to PDF on NeXX:") so offline Wi-Fi/network printers never hang ExportAsFixedFormat
-    try {
-        $devVal = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Devices' -ErrorAction SilentlyContinue).'Microsoft Print to PDF'
-        if ($devVal -and $devVal -match 'Ne\d+:') {
-            $excel.ActivePrinter = "Microsoft Print to PDF on $($Matches[0])"
+    $activePrinterUsed = "Default"
+    if ($DirectPrint) {
+        if (-not [string]::IsNullOrWhiteSpace($PrinterName)) {
+            if (Set-ExcelPrinterByName $excel $PrinterName) {
+                $activePrinterUsed = $PrinterName
+            }
         }
-    } catch {}
+    } else {
+        # Use local virtual PDF printer ("Microsoft Print to PDF on NeXX:") so offline printers never hang ExportAsFixedFormat
+        [void](Set-ExcelPrinterByName $excel "Microsoft Print to PDF")
+    }
 
     $wb = $excel.Workbooks.Open($InputPath, 0, $true, 5, "", "", $true)
     $configuredSheets = 0
     $summary = @()
 
     foreach ($ws in $wb.Worksheets) {
-        # Find actual last non-empty row and column (ignores trailing empty formatted cells from Google Sheets)
+        # Find actual last non-empty row and column (ignores trailing empty formatted cells)
         $lastCellRow = $ws.Cells.Find("*", [Type]::Missing, -4163, 2, 1, 2)  # xlValues, xlPart, xlByRows, xlPrevious
         $lastCellCol = $ws.Cells.Find("*", [Type]::Missing, -4163, 2, 2, 2)  # xlValues, xlPart, xlByColumns, xlPrevious
         if ($null -eq $lastCellRow -or $null -eq $lastCellCol) {
@@ -58,7 +82,7 @@ try {
         $ps.HeaderMargin = $excel.InchesToPoints(0.1)
         $ps.FooterMargin = $excel.InchesToPoints(0.1)
 
-        # Smart Orientation based on actual non-empty columns/width
+        # Smart Orientation based on actual non-empty columns/width or explicit command
         $chosenOrient = $Orientation
         if ($Orientation -eq "landscape") {
             $ps.Orientation = 2  # xlLandscape
@@ -83,6 +107,10 @@ try {
             $ps.FitToPagesTall = $false
         }
 
+        if ($DirectPrint) {
+            $ps.BlackAndWhite = ($Monochrome -eq "true")
+        }
+
         $ps.CenterHorizontally = $true
         $ps.PrintGridlines = $true
         $summary += "${lastRow}x${lastCol}($chosenOrient)"
@@ -92,9 +120,26 @@ try {
         throw "Workbook has no printable data."
     }
 
-    # Export to PDF (xlTypePDF = 0, xlQualityStandard = 0)
-    $wb.ExportAsFixedFormat(0, $OutputPdf, 0, $true, $false)
-    Write-Output "EXCEL_PDF_OK sheets=$configuredSheets range=$($summary -join ',')"
+    if ($DirectPrint) {
+        $fromPage = [Type]::Missing
+        $toPage = [Type]::Missing
+        if ($Pages -match '^(\d+)$') {
+            $fromPage = [int]$Matches[1]
+            $toPage = [int]$Matches[1]
+        } elseif ($Pages -match '^(\d+)-(\d+)$') {
+            $fromPage = [int]$Matches[1]
+            $toPage = [int]$Matches[2]
+        }
+        $copyCount = [Math]::Max(1, $Copies)
+        $wb.PrintOut($fromPage, $toPage, $copyCount, $false, [Type]::Missing, $false, $true)
+        Write-Output "EXCEL_DIRECT_PRINT_OK printer=$activePrinterUsed copies=$copyCount bw=$Monochrome range=$($summary -join ',')"
+    } else {
+        if ([string]::IsNullOrWhiteSpace($OutputPdf)) {
+            throw "OutputPdf is required when not using -DirectPrint."
+        }
+        $wb.ExportAsFixedFormat(0, $OutputPdf, 0, $true, $false)
+        Write-Output "EXCEL_PDF_OK sheets=$configuredSheets range=$($summary -join ',')"
+    }
 }
 finally {
     if ($null -ne $wb) {

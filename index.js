@@ -873,20 +873,36 @@ async function main() {
                 const finalPdfPath = path.join(tempDirPath, finalPdfName);
                 const displayName = media.filename || rawFileName;
 
+                let printed = false;
                 if (extension === '.pdf') {
                     fs.writeFileSync(finalPdfPath, buffer);
                     writeLog('INFO', `[PDF] Received: ${displayName}`);
+                    printed = await silentPrint(finalPdfPath, chatTitle, `${chatTitle} - ${displayName}`, cmd);
                 } else if (extension === '.xlsx' || extension === '.xls' || extension === '.csv') {
                     const rawExcelPath = path.join(tempDirPath, rawFileName);
                     try {
                         fs.writeFileSync(rawExcelPath, buffer);
-                        writeLog('INFO', `[EXCEL] Received (${extension}): ${displayName} -> Applying A4 Page Setup & converting to PDF...`);
+                        const rule = getGroupPrintRule(jobConfig, chatTitle);
+                        let targetPrinter = (rule.printerName || '').trim();
+                        if (cmd.printerKeyword) {
+                            try {
+                                const avail = await ptp.getPrinters();
+                                const kw = avail.map(p => p.name || p.deviceId).filter(Boolean).find(n => n.toLowerCase().includes(cmd.printerKeyword));
+                                if (kw) targetPrinter = kw;
+                            } catch (e) {}
+                        }
+                        const isBw = (cmd.colorMode || rule.colorMode) === 'bw';
+                        writeLog('INFO', `[EXCEL] Received (${extension}): ${displayName} -> Direct Excel Print on ${targetPrinter || 'Default'} (${isBw ? 'B&W' : 'Color'}, Orient=${cmd.orientation || 'auto'})...`);
                         await new Promise((res, rej) => {
                             execFile('powershell', [
                                 '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
                                 path.join(__dirname, 'excel_to_pdf.ps1'),
                                 '-InputPath', rawExcelPath,
-                                '-OutputPdf', finalPdfPath,
+                                '-DirectPrint',
+                                '-PrinterName', targetPrinter,
+                                '-Copies', String(cmd.copies || 1),
+                                '-Pages', cmd.pages || '',
+                                '-Monochrome', isBw ? 'true' : 'false',
                                 '-Orientation', cmd.orientation || 'auto',
                                 '-FitTall', cmd.fit ? '1' : 'auto'
                             ], { timeout: 60000 }, (err, stdout, stderr) => {
@@ -895,6 +911,8 @@ async function main() {
                                 res();
                             });
                         });
+                        printed = true;
+                        writeLog('INFO', '[OK] Excel printed directly via Microsoft Excel!');
                     } finally {
                         try { if (fs.existsSync(rawExcelPath)) fs.unlinkSync(rawExcelPath); } catch (e) {}
                     }
@@ -926,9 +944,8 @@ async function main() {
                     }
                     writeLog('INFO', `[IMG] Received (${extension}): ${displayName} -> Converting to A4 PDF...`);
                     await convertImageToPdf(imgBuffer, imgMime, finalPdfPath);
+                    printed = await silentPrint(finalPdfPath, chatTitle, `${chatTitle} - ${displayName}`, cmd);
                 }
-
-                const printed = await silentPrint(finalPdfPath, chatTitle, `${chatTitle} - ${displayName}`, cmd);
 
                 if (printed) {
                     printLog.hashes[fileHash] = {
