@@ -14,9 +14,21 @@ try {
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
     $excel.ScreenUpdating = $false
+    $excel.AskToUpdateLinks = $false
+    $excel.AlertBeforeOverwriting = $false
+    $excel.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
 
-    $wb = $excel.Workbooks.Open($InputPath, 0, $true)
+    # Use local virtual PDF printer ("Microsoft Print to PDF on NeXX:") so offline Wi-Fi/network printers never hang ExportAsFixedFormat
+    try {
+        $devVal = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Devices' -ErrorAction SilentlyContinue).'Microsoft Print to PDF'
+        if ($devVal -and $devVal -match 'Ne\d+:') {
+            $excel.ActivePrinter = "Microsoft Print to PDF on $($Matches[0])"
+        }
+    } catch {}
+
+    $wb = $excel.Workbooks.Open($InputPath, 0, $true, 5, "", "", $true)
     $configuredSheets = 0
+    try { $excel.PrintCommunication = $false } catch {}
 
     foreach ($ws in $wb.Worksheets) {
         $used = $ws.UsedRange
@@ -66,6 +78,8 @@ try {
         $ps.CenterHorizontally = $true
         $ps.PrintGridlines = $true
     }
+
+    try { $excel.PrintCommunication = $true } catch {}
 
     if ($configuredSheets -eq 0) {
         throw "Workbook has no printable data."

@@ -71,18 +71,32 @@ function isWhatsAppLinked() {
 function getPrintersWithCapabilities() {
     return new Promise((resolve) => {
         const cmd = "Get-CimInstance Win32_Printer | Select-Object Name, @{Name='SupportsColor';Expression={ if ($_.CapabilityDescriptions) { $_.CapabilityDescriptions -contains 'Color' } else { $true } }} | ConvertTo-Json -Compress";
-        execFile('powershell.exe', ['-NoProfile', '-Command', cmd], (err, stdout) => {
-            if (err || !stdout.trim()) return resolve([]);
-            try {
-                let parsed = JSON.parse(stdout.trim());
-                if (!Array.isArray(parsed)) parsed = [parsed];
-                resolve(parsed.map(p => ({
-                    name: p.Name,
-                    supportsColor: Boolean(p.SupportsColor)
-                })));
-            } catch (e) {
-                resolve([]);
+        execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { timeout: 4000 }, (err, stdout) => {
+            if (!err && stdout && stdout.trim()) {
+                try {
+                    let parsed = JSON.parse(stdout.trim());
+                    if (!Array.isArray(parsed)) parsed = [parsed];
+                    return resolve(parsed.map(p => ({
+                        name: p.Name,
+                        supportsColor: Boolean(p.SupportsColor)
+                    })));
+                } catch (e) {}
             }
+            // Fallback to Registry when Print Spooler / WMI hangs
+            const regCmd = "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Devices').PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | Select-Object @{Name='Name';Expression={$_.Name}}, @{Name='SupportsColor';Expression={$true}} | ConvertTo-Json -Compress";
+            execFile('powershell.exe', ['-NoProfile', '-Command', regCmd], { timeout: 3000 }, (regErr, regOut) => {
+                if (regErr || !regOut || !regOut.trim()) return resolve([]);
+                try {
+                    let parsed = JSON.parse(regOut.trim());
+                    if (!Array.isArray(parsed)) parsed = [parsed];
+                    resolve(parsed.map(p => ({
+                        name: p.Name,
+                        supportsColor: Boolean(p.SupportsColor)
+                    })));
+                } catch (e) {
+                    resolve([]);
+                }
+            });
         });
     });
 }
